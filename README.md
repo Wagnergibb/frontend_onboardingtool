@@ -53,9 +53,14 @@ Die Zugänge legt das Backend beim Start an (`DataLoader`).
 ## Aufbau
 
 ```
-css/style.css          gemeinsames Layout
-js/common.js           API-Adresse, Rollenprüfung, Abmelden, escapeHtml
-js/<seite>.js          ein Skript pro Seite
+css/style.css          gemeinsames Layout, Farben und Abstände als Custom Properties in :root
+js/api.js              alle fetch-Aufrufe ans Backend (einziges Modul mit fetch)
+js/constants.js        Rollen, Status, Kategorien, Inhaltstypen, Startseiten
+js/content-logic.js    reine Logik ohne DOM: Filtern, Fortschritt, Rollen-Tags aufbereiten
+js/common.js           Rollenprüfung, Abmelden, escapeHtml, Fortschrittsbalken
+js/<seite>.js          Darstellung und Ereignisse einer Seite
 ```
+
+Die Seiten-Skripte holen Daten nur über `api.js`, rechnen mit `content-logic.js` und zeichnen dann die Seite. Feste Werte wie Status-Texte stehen nur in `constants.js`.
 
 Die Rolle wird nach der Anmeldung im `sessionStorage` gespeichert. Die Prüfung findet bisher nur im Browser statt. Das Backend schützt die Endpunkte noch nicht.

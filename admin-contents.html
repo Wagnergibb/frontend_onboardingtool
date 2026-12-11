@@ -33,7 +33,7 @@
           <div class="admin-form-grid">
             <div class="form-group">
               <label for="content-title">Titel</label>
-              <input id="content-title" name="title" type="text" required>
+              <input id="content-title" name="title" type="text" required maxlength="120">
             </div>
             <div class="form-group">
               <label for="content-category">Kategorie</label>
@@ -47,7 +47,7 @@
             </div>
             <div class="form-group form-field-full">
               <label for="content-description">Beschreibung</label>
-              <textarea id="content-description" name="description" rows="3"></textarea>
+              <textarea id="content-description" name="description" rows="3" maxlength="500"></textarea>
             </div>
             <div class="form-group">
               <label for="content-type">Typ</label>
@@ -63,16 +63,16 @@
             </div>
             <div id="link-field" class="form-group form-field-full" hidden>
               <label for="content-url">URL</label>
-              <input id="content-url" name="resource" type="url" placeholder="https://example.com">
+              <input id="content-url" name="resource" type="url" pattern="https?://.+" placeholder="https://example.com">
             </div>
             <div id="pdf-field" class="form-group form-field-full" hidden>
               <label for="content-file">PDF-Datei</label>
               <input id="content-file" name="file" type="file" accept="application/pdf,.pdf">
-              <small id="pdf-keep-hint" hidden>Leer lassen, um das bisherige PDF zu behalten.</small>
+              <small id="pdf-keep-hint" class="field-hint" hidden>Leer lassen, um das bisherige PDF zu behalten.</small>
             </div>
             <div class="form-group">
               <label for="content-sort-order">Sortierung</label>
-              <input id="content-sort-order" name="sortOrder" type="number" value="0">
+              <input id="content-sort-order" name="sortOrder" type="number" value="0" min="0" max="9999" step="1">
             </div>
           </div>
           <p id="create-content-error" class="admin-error" role="alert"></p>

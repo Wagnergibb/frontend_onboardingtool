@@ -1,94 +1,89 @@
-import { API_BASE, requireUser, logout, escapeHtml } from "./common.js";
+import { getCaseContents, setCompletion, resourceUrl } from "./api.js";
+import {
+  requireUser,
+  bindLogout,
+  escapeHtml,
+  categoryLabel,
+  setProgress,
+} from "./common.js";
+import { ALL_CATEGORIES, CONTENT_TYPES } from "./constants.js";
+import { filterContents, calculateProgress } from "./content-logic.js";
 
-let contentItems = [];
-let selectedCategory = "Alle";
-let contentSearch = "";
+const state = {
+  items: [],
+  search: "",
+  category: ALL_CATEGORIES,
+};
 
 if (requireUser()) {
-  document.getElementById("logout-button").addEventListener("click", logout);
-  document
-    .getElementById("content-search")
-    .addEventListener("input", (event) => {
-      contentSearch = event.target.value;
-      renderContentItems();
-    });
+  bindLogout();
+  document.getElementById("content-search").addEventListener("input", (event) => {
+    state.search = event.target.value;
+    renderContentItems();
+  });
   document.querySelectorAll(".category-filter").forEach((button) => {
-    button.addEventListener("click", () => {
-      selectedCategory = button.dataset.category;
-      document.querySelectorAll(".category-filter").forEach((item) => {
-        item.classList.toggle(
-          "active",
-          item.dataset.category === selectedCategory,
-        );
-      });
-      renderContentItems();
-    });
+    button.addEventListener("click", () => selectCategory(button.dataset.category));
   });
   loadContent();
 }
 
 async function loadContent() {
   const onboardingId = sessionStorage.getItem("onboardingId");
+  const list = document.getElementById("content-items");
 
   if (!onboardingId) {
-    document.getElementById("content-items").innerHTML =
-      "<p>Keine Inhalte vorhanden.</p>";
+    list.innerHTML = "<p>Keine Inhalte vorhanden.</p>";
     return;
   }
 
   try {
-    const response = await fetch(
-      `${API_BASE}/onboarding/${onboardingId}/content`,
-    );
-
-    if (!response.ok) {
-      throw new Error("Content request failed");
-    }
-
-    const items = await response.json();
-    contentItems = Array.isArray(items) ? items : [];
-    selectedCategory = "Alle";
-    contentSearch = "";
-    document.getElementById("content-search").value = "";
+    const items = await getCaseContents(onboardingId);
+    state.items = Array.isArray(items) ? items : [];
     renderContentItems();
   } catch (error) {
+    list.textContent = "";
+    document.getElementById("content-progress").textContent = "";
     document.getElementById("content-error").textContent =
       "Inhalte konnten nicht geladen werden.";
   }
 }
 
-function renderContentItems() {
-  const completed = contentItems.filter((item) => item.completed).length;
-  const total = contentItems.length;
-  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
-  const progress = document.getElementById("content-progress");
-  const contentList = document.getElementById("content-items");
-
-  progress.innerHTML = `
-    <span>${completed} von ${total} Inhalten erledigt – ${percentage}%</span>
-    <span class="progress-track" aria-label="Fortschritt">
-      <span class="progress-bar" style="width: ${percentage}%"></span>
-    </span>
-  `;
-
-  const search = contentSearch.trim().toLowerCase();
-  const visibleItems = contentItems.filter((item) => {
-    const title = String(item.title || "").toLowerCase();
-    const description = String(item.description || "").toLowerCase();
-    const matchesSearch =
-      !search || title.includes(search) || description.includes(search);
-    const matchesCategory =
-      selectedCategory === "Alle" || item.category === selectedCategory;
-    return matchesSearch && matchesCategory;
+function selectCategory(category) {
+  state.category = category;
+  document.querySelectorAll(".category-filter").forEach((item) => {
+    const active = item.dataset.category === category;
+    item.classList.toggle("active", active);
+    item.setAttribute("aria-pressed", String(active));
   });
+  renderContentItems();
+}
 
-  if (total === 0) {
-    contentList.innerHTML = "<p>Keine Inhalte vorhanden.</p>";
+function resetFilters() {
+  state.search = "";
+  document.getElementById("content-search").value = "";
+  selectCategory(ALL_CATEGORIES);
+  document.getElementById("content-search").focus();
+}
+
+function renderProgress() {
+  const { completed, total, percentage } = calculateProgress(state.items);
+  document.getElementById("content-progress").textContent =
+    `${completed} von ${total} Inhalten erledigt – ${percentage} %`;
+  setProgress(document.getElementById("content-progress-track"), percentage);
+}
+
+function renderContentItems() {
+  const list = document.getElementById("content-items");
+  const visibleItems = filterContents(state.items, state);
+  renderProgress();
+
+  if (state.items.length === 0) {
+    list.innerHTML = "<p>Für deine Rolle sind noch keine Inhalte erfasst.</p>";
     return;
   }
 
   if (visibleItems.length === 0) {
-    contentList.innerHTML = `
+    list.innerHTML = `
       <p>Keine passenden Inhalte gefunden. Suche oder Filter zurücksetzen.</p>
       <button id="reset-filters" class="secondary-button" type="button">Zurücksetzen</button>
     `;
@@ -96,86 +91,63 @@ function renderContentItems() {
     return;
   }
 
-  contentList.innerHTML = visibleItems
-    .map(
-      (item) => `
-        <article class="content-item${item.completed ? " completed" : ""}">
-          <div class="content-item-main">
-            <label class="completion-control">
-              <input class="completion-checkbox" type="checkbox" data-content-id="${item.id}" ${item.completed ? "checked" : ""}>
-              <span>${item.completed ? "Erledigt" : ""}</span>
-            </label>
-            <div>
-              <h3>${escapeHtml(item.title)}</h3>
-              <p>${escapeHtml(item.description)}</p>
-            </div>
-          </div>
-          <div class="content-item-footer">
-            <span class="category-badge">${escapeHtml(item.category)}</span>
-            <button class="content-action" data-content-id="${item.id}" type="button">${item.type === "PDF" ? "Ansehen" : "Öffnen"}</button>
-          </div>
-        </article>
-      `,
-    )
-    .join("");
-
-  contentList.querySelectorAll(".completion-checkbox").forEach((checkbox) => {
+  list.innerHTML = visibleItems.map(contentItemHtml).join("");
+  list.querySelectorAll(".completion-checkbox").forEach((checkbox) => {
     checkbox.addEventListener("change", () => updateCompletion(checkbox));
   });
-  contentList.querySelectorAll(".content-action").forEach((button) => {
+  list.querySelectorAll(".open-content").forEach((button) => {
     button.addEventListener("click", () => {
-      window.open(
-        `${API_BASE}/content/${button.dataset.contentId}/resource`,
-        "_blank",
-      );
+      window.open(resourceUrl(button.dataset.contentId), "_blank");
     });
   });
 }
 
-function resetFilters() {
-  contentSearch = "";
-  selectedCategory = "Alle";
-  document.getElementById("content-search").value = "";
-  document.querySelectorAll(".category-filter").forEach((item) => {
-    item.classList.toggle("active", item.dataset.category === "Alle");
-  });
-  renderContentItems();
+function contentItemHtml(item) {
+  const title = escapeHtml(item.title);
+  return `
+    <article class="content-item${item.completed ? " completed" : ""}">
+      <div class="content-item-main">
+        <label class="completion-control">
+          <input class="completion-checkbox" type="checkbox" data-content-id="${item.id}" ${item.completed ? "checked" : ""}>
+          <span class="visually-hidden">${title} als erledigt markieren</span>
+          <span aria-hidden="true">${item.completed ? "Erledigt" : ""}</span>
+        </label>
+        <div>
+          <h3>${title}</h3>
+          <p>${escapeHtml(item.description)}</p>
+        </div>
+      </div>
+      <div class="content-item-footer">
+        <span class="category-badge">${escapeHtml(categoryLabel(item.category))}</span>
+        <button class="content-action open-content" data-content-id="${item.id}" type="button">${item.type === CONTENT_TYPES.PDF ? "Ansehen" : "Öffnen"}</button>
+      </div>
+    </article>
+  `;
 }
 
 async function updateCompletion(checkbox) {
-  const contentId = checkbox.dataset.contentId;
-  const item = contentItems.find(
-    (contentItem) => String(contentItem.id) === contentId,
+  const item = state.items.find(
+    (contentItem) => String(contentItem.id) === checkbox.dataset.contentId,
   );
-  const previousValue = item.completed;
-  const nextValue = checkbox.checked;
+  const completed = checkbox.checked;
   const errorMessage = document.getElementById("content-error");
+  const statusMessage = document.getElementById("content-status");
 
   checkbox.disabled = true;
-
   try {
-    const onboardingId = sessionStorage.getItem("onboardingId");
-    const response = await fetch(
-      `${API_BASE}/onboarding/${onboardingId}/content/${contentId}/complete`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ completed: nextValue }),
-      },
-    );
-
-    if (!response.ok) {
-      throw new Error("Completion request failed");
-    }
-
-    item.completed = nextValue;
+    await setCompletion(sessionStorage.getItem("onboardingId"), item.id, completed);
+    item.completed = completed;
     errorMessage.textContent = "";
+    statusMessage.textContent = `«${item.title}» ist ${completed ? "erledigt" : "wieder offen"}.`;
     renderContentItems();
+    // Fokus nach dem Neuzeichnen wieder auf dieselbe Checkbox setzen (Tastaturbedienung)
+    document
+      .querySelector(`.completion-checkbox[data-content-id="${item.id}"]`)
+      ?.focus();
   } catch (error) {
-    checkbox.checked = previousValue;
+    checkbox.checked = !completed;
     checkbox.disabled = false;
+    statusMessage.textContent = "";
     errorMessage.textContent = "Inhalt konnte nicht aktualisiert werden.";
   }
 }
